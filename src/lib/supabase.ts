@@ -99,12 +99,16 @@ function buildClient(config: PublicSupabaseConfig): SupabaseClient | null {
   });
 }
 
+function cleanEnvValue(value: string | undefined): string {
+  return (value ?? "").trim().replace(/^["']+|["']+$/g, "").trim();
+}
+
 function readViteConfig(): PublicSupabaseConfig | null {
-  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || "";
-  const publishableKey =
-    (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() ||
-    (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||
-    "";
+  const url = cleanEnvValue(import.meta.env.VITE_SUPABASE_URL as string | undefined);
+  const publishableKey = cleanEnvValue(
+    (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
+      (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)
+  );
 
   if (!url || !publishableKey) {
     return null;

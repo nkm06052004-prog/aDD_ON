@@ -24,31 +24,33 @@ function isLikelySecretKey(key: string): boolean {
   return false;
 }
 
+function cleanEnvValue(value: string | undefined): string {
+  return (value ?? '').trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
 
   // Safely expose public Supabase URL and Publishable/Anon key at build time
   // so static deployments (e.g. GitHub Pages) work even if env vars omit the VITE_ prefix.
   // Secret/service-role keys and GEMINI_API_KEY are NEVER exposed to the browser.
-  const supabaseUrl = (
+  const supabaseUrl = cleanEnvValue(
     env.VITE_SUPABASE_URL ||
-    env.SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL ||
-    process.env.SUPABASE_URL ||
-    ''
-  ).trim();
+      env.SUPABASE_URL ||
+      process.env.VITE_SUPABASE_URL ||
+      process.env.SUPABASE_URL
+  );
 
-  const rawSupabaseKey = (
+  const rawSupabaseKey = cleanEnvValue(
     env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    env.VITE_SUPABASE_ANON_KEY ||
-    env.SUPABASE_PUBLISHABLE_KEY ||
-    env.SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_PUBLISHABLE_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    ''
-  ).trim();
+      env.VITE_SUPABASE_ANON_KEY ||
+      env.SUPABASE_PUBLISHABLE_KEY ||
+      env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_PUBLISHABLE_KEY ||
+      process.env.SUPABASE_ANON_KEY
+  );
 
   const supabasePublishableKey =
     rawSupabaseKey && !isLikelySecretKey(rawSupabaseKey) ? rawSupabaseKey : '';
