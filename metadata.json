@@ -1,0 +1,6 @@
+{
+  "name": "ClearDay Study Planner",
+  "description": "A calm blue study planner with large text and big buttons to help students stay on track with tasks, focus sessions, and a personal study helper.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
