@@ -4,6 +4,12 @@ import { HelperView } from "./components/HelperView";
 import { HomeView } from "./components/HomeView";
 import { TaskModal } from "./components/TaskModal";
 import { TasksView } from "./components/TasksView";
+import {
+  deleteTaskInSupabase,
+  fetchTasksFromSupabase,
+  insertTaskInSupabase,
+  updateTaskInSupabase,
+} from "./lib/supabase";
 import type {
   ActiveScreen,
   HelperMessage,
@@ -52,25 +58,18 @@ export default function App() {
       setIsLoadingTasks(true);
     }
     try {
-      const response = await fetch("/api/tasks", { cache: "no-store" });
-      const data = (await response.json().catch(() => ({}))) as {
-        tasks?: StudyTask[];
-        error?: string;
-      };
-      if (!response.ok || !Array.isArray(data.tasks)) {
-        const message =
-          typeof data.error === "string" && data.error.trim()
-            ? data.error
-            : "Could not load tasks from Supabase.";
-        setTasksError(message);
+      const result = await fetchTasksFromSupabase();
+      if (!result.ok) {
+        setTasksError(result.error);
         return false;
       }
-      setTasks(data.tasks);
+      setTasks(result.tasks);
       setTasksError(null);
       return true;
     } catch (err: unknown) {
+      console.error("[ClearDay] Unexpected error loading tasks:", err);
       setTasksError(
-        err instanceof Error ? err.message : "Could not reach the server to load tasks."
+        err instanceof Error ? err.message : "Could not load tasks from Supabase."
       );
       return false;
     } finally {
@@ -163,71 +162,38 @@ export default function App() {
     notes: string;
   }): Promise<{ ok: true } | { ok: false; error: string }> => {
     if (data.id) {
-      try {
-        const response = await fetch(`/api/tasks/${encodeURIComponent(data.id)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: data.title,
-            subject: data.subject,
-            dueDate: data.dueDate,
-            priority: data.priority,
-            estimatedMinutes: data.estimatedMinutes,
-            notes: data.notes,
-          }),
-        });
-        const json = (await response.json().catch(() => ({}))) as {
-          task?: StudyTask;
-          error?: string;
-        };
-        if (!response.ok || !json.task?.id) {
-          const message = json.error || "Could not save changes to Supabase.";
-          return { ok: false, error: message };
-        }
-        await fetchTasks(false);
-        showNotice("Task updated in Supabase.");
-        return { ok: true };
-      } catch (err: unknown) {
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : "Could not reach Supabase to update task.",
-        };
+      const result = await updateTaskInSupabase(data.id, {
+        title: data.title,
+        subject: data.subject,
+        dueDate: data.dueDate,
+        priority: data.priority,
+        estimatedMinutes: data.estimatedMinutes,
+        notes: data.notes,
+      });
+      if (!result.ok) {
+        return { ok: false, error: result.error };
       }
+      await fetchTasks(false);
+      showNotice("Task updated in Supabase.");
+      return { ok: true };
     }
 
     // INSERT into Supabase public.tasks — Supabase generates `id` and allows NULL `user_id`.
-    try {
-      const response = await fetch("/api/tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: data.title,
-          subject: data.subject,
-          notes: data.notes,
-          dueDate: data.dueDate,
-          estimatedMinutes: data.estimatedMinutes,
-          priority: data.priority,
-          status: "pending",
-        }),
-      });
-      const json = (await response.json().catch(() => ({}))) as {
-        task?: StudyTask;
-        error?: string;
-      };
-      if (!response.ok || !json.task?.id) {
-        const message =
-          json.error || "Could not insert task into Supabase. Please check your table permissions.";
-        return { ok: false, error: message };
-      }
-      await fetchTasks(false);
-      showNotice("Task added to Supabase.");
-      return { ok: true };
-    } catch (err: unknown) {
-      return {
-        ok: false,
-        error: err instanceof Error ? err.message : "Could not reach Supabase to add task.",
-      };
+    const result = await insertTaskInSupabase({
+      title: data.title,
+      subject: data.subject,
+      notes: data.notes,
+      dueDate: data.dueDate,
+      estimatedMinutes: data.estimatedMinutes,
+      priority: data.priority,
+      status: "pending",
+    });
+    if (!result.ok) {
+      return { ok: false, error: result.error };
     }
+    await fetchTasks(false);
+    showNotice("Task added to Supabase.");
+    return { ok: true };
   };
 
   const handleToggleTask = (id: string) => {
@@ -236,93 +202,47 @@ export default function App() {
     const nextCompleted = !existing.completed;
 
     void (async () => {
-      try {
-        const response = await fetch(`/api/tasks/${encodeURIComponent(id)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ completed: nextCompleted }),
-        });
-        const json = (await response.json().catch(() => ({}))) as {
-          task?: StudyTask;
-          error?: string;
-        };
-        if (!response.ok || !json.task?.id) {
-          const message = json.error || "Could not update task status in Supabase.";
-          setTasksError(message);
-          showNotice(message, true);
-          return;
-        }
-        await fetchTasks(false);
-        showNotice(nextCompleted ? "Nice work — task marked as done." : "Task reopened.");
-      } catch (err: unknown) {
-        const message =
-          err instanceof Error ? err.message : "Could not update task status in Supabase.";
-        setTasksError(message);
-        showNotice(message, true);
+      const result = await updateTaskInSupabase(id, { completed: nextCompleted });
+      if (!result.ok) {
+        setTasksError(result.error);
+        showNotice(result.error, true);
+        return;
       }
+      await fetchTasks(false);
+      showNotice(nextCompleted ? "Nice work — task marked as done." : "Task reopened.");
     })();
   };
 
   const handleDeleteTask = (id: string) => {
     void (async () => {
-      try {
-        const response = await fetch(`/api/tasks/${encodeURIComponent(id)}`, {
-          method: "DELETE",
-        });
-        const json = (await response.json().catch(() => ({}))) as {
-          ok?: boolean;
-          error?: string;
-        };
-        if (!response.ok || !json.ok) {
-          const message = json.error || "Could not delete task from Supabase.";
-          setTasksError(message);
-          showNotice(message, true);
-          return;
-        }
-        await fetchTasks(false);
-        showNotice("Task deleted from Supabase.");
-      } catch (err: unknown) {
-        const message =
-          err instanceof Error ? err.message : "Could not delete task from Supabase.";
-        setTasksError(message);
-        showNotice(message, true);
+      const result = await deleteTaskInSupabase(id);
+      if (!result.ok) {
+        setTasksError(result.error);
+        showNotice(result.error, true);
+        return;
       }
+      await fetchTasks(false);
+      showNotice("Task deleted from Supabase.");
     })();
   };
 
   const handleAddSuggestedTask = async (suggestion: SuggestedTask): Promise<boolean> => {
-    try {
-      const response = await fetch("/api/tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: suggestion.title,
-          subject: suggestion.subject || "General",
-          notes: "Added from Ask the Helper.",
-          dueDate: getTodayString(),
-          estimatedMinutes: suggestion.estimatedMinutes || 25,
-          priority: "medium",
-          status: "pending",
-        }),
-      });
-      const json = (await response.json().catch(() => ({}))) as {
-        task?: StudyTask;
-        error?: string;
-      };
-      if (!response.ok || !json.task?.id) {
-        showNotice(json.error || "Could not add suggested task to Supabase.", true);
-        return false;
-      }
-      await fetchTasks(false);
-      showNotice(`Added "${suggestion.title}" to Supabase.`);
-      return true;
-    } catch (err: unknown) {
-      showNotice(
-        err instanceof Error ? err.message : "Could not reach Supabase to add task.",
-        true
-      );
+    const result = await insertTaskInSupabase({
+      title: suggestion.title,
+      subject: suggestion.subject || "General",
+      notes: "Added from Ask the Helper.",
+      dueDate: getTodayString(),
+      estimatedMinutes: suggestion.estimatedMinutes || 25,
+      priority: "medium",
+      status: "pending",
+    });
+    if (!result.ok) {
+      showNotice(result.error, true);
       return false;
     }
+    await fetchTasks(false);
+    showNotice(`Added "${suggestion.title}" to Supabase.`);
+    return true;
   };
 
   return (

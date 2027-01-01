@@ -2,9 +2,63 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+function isLikelySecretKey(key: string): boolean {
+  if (key.startsWith('sb_secret_')) {
+    return true;
+  }
+  const parts = key.split('.');
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+        role?: string;
+      };
+      if (payload?.role === 'service_role') {
+        return true;
+      }
+    } catch {
+      // Allow opaque publishable keys.
+    }
+  }
+  return false;
+}
+
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), '');
+
+  // Safely expose public Supabase URL and Publishable/Anon key at build time
+  // so static deployments (e.g. GitHub Pages) work even if env vars omit the VITE_ prefix.
+  // Secret/service-role keys and GEMINI_API_KEY are NEVER exposed to the browser.
+  const supabaseUrl = (
+    env.VITE_SUPABASE_URL ||
+    env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ''
+  ).trim();
+
+  const rawSupabaseKey = (
+    env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    env.VITE_SUPABASE_ANON_KEY ||
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+
+  const supabasePublishableKey =
+    rawSupabaseKey && !isLikelySecretKey(rawSupabaseKey) ? rawSupabaseKey : '';
+
+  if (rawSupabaseKey && isLikelySecretKey(rawSupabaseKey)) {
+    console.warn(
+      '[ClearDay] Refusing to bundle a Supabase secret/service-role key into the browser build. Use SUPABASE_PUBLISHABLE_KEY (sb_publishable_...) or your anon key.'
+    );
+  }
+
   return {
     plugins: [
       react(),
@@ -28,6 +82,18 @@ export default defineConfig(() => {
         },
       },
     ],
+    define: {
+      ...(supabaseUrl
+        ? {'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(supabaseUrl)}
+        : {}),
+      ...(supabasePublishableKey
+        ? {
+            'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(
+              supabasePublishableKey
+            ),
+          }
+        : {}),
+    },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
