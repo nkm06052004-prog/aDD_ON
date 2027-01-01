@@ -59,7 +59,15 @@ export default defineConfig(({mode}) => {
     );
   }
 
+  const basePath = (
+    env.VITE_BASE_PATH ||
+    process.env.VITE_BASE_PATH ||
+    '/'
+  ).trim();
+  const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
+
   return {
+    base: normalizedBase || '/',
     plugins: [
       react(),
       tailwindcss(),
